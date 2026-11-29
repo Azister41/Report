@@ -338,7 +338,7 @@ body.edit:not(.exporting) .tc:focus{background:rgba(255,205,70,.3);box-shadow:in
 </head>
 <body class="edit">
 <div id="gabungBar" class="topcard">
-  <div class="topcard-head"><b>PVH - Test Report</b><span class="topcard-active">Active</span></div>
+  <div class="topcard-head"><b>PVH</b><span class="topcard-active">Active</span><button type="button" id="topcardCollapse" title="Ciutin / bukak">_</button></div><div class="topcard-body">
   <div class="topcard-3">
     <button type="button" id="btnBackDashboard" onclick="goBackDashboard()" title="Kembali ke Dashboard"><span>Kembali</span></button>
     <button type="button" id="btnForm" class="on" title="Isi form"><span>Mode Form</span></button>
@@ -355,9 +355,7 @@ body.edit:not(.exporting) .tc:focus{background:rgba(255,205,70,.3);box-shadow:in
     <button type="button" id="pdfNoteBtn" class="pdf-note-btn" title="Klik untuk info PDF kurang dari 8 tes">&#9432;</button>
   </div>
   <div id="pdfNote" class="pdf-note" style="display:none">&#9888; <b>Kalau export kurang dari 8 tes, sebaiknya jangan langsung pakai PDF.</b><br>Export <b>Excel</b> dulu, trus di Excel: File -&gt; Print -&gt; Save as PDF. Lebih aman, halaman ga kelewat.</div>
-  <span id="st" role="status" class="topcard-st"></span>
-</div>
-<div id="viewForm">
+  <span id="st" role="status" class="topcard-st"></span></div></div><div id="viewForm">
 
 <div class="top"><div class="crumbs"><a href="index.html">Dashboard</a><span>/</span><b>PVH - Test Report</b></div></div>
 <div class="phead-wrap"><button type="button" class="back" onclick="goBack()">← Kembali ke Dashboard</button><h1 style="margin-top:14px">PVH - Test Report</h1><p class="sub">Isi data, lalu Export. Hasilnya memakai template asli PVH (11 halaman), hanya data yang diisi yang diganti.</p><span id="draftHint" style="font-size:11px;color:#64748b;display:block;margin-top:4px"></span><span id="msg"></span></div>
@@ -2608,4 +2606,61 @@ try{
 #gabungBar .topcard-3 button{flex-direction:row!important;gap:0!important;padding:16px 10px!important}
 #gabungBar .topcard-3 button .tc-ic{display:none!important}
 </style>
+
+<style>
+/* === KECILIN: topcard jangan nutupin layar === */
+#gabungBar.topcard{padding:8px 12px!important;border-radius:12px!important;margin:8px!important;box-shadow:0 4px 12px rgba(0,0,0,.18)!important}
+#gabungBar .topcard-head{margin-bottom:6px!important}
+#gabungBar .topcard-head b{font-size:14px!important}
+#gabungBar .topcard-active{font-size:11px!important;padding:2px 8px!important}
+#gabungBar .topcard-3{gap:6px!important}
+#gabungBar .topcard-3 button{padding:7px 8px!important;font-size:12.5px!important;border-radius:9px!important}
+#gabungBar .topcard-divider{margin:8px 0 7px!important}
+#gabungBar .topcard-row2{margin-bottom:7px!important;gap:8px!important}
+#gabungBar .topcard-row2 #jump{padding:5px 10px!important;font-size:12px!important}
+#gabungBar .topcard-row2 #gabungStatus{font-size:11px!important}
+#gabungBar .topcard-pdfrow{gap:7px!important}
+#gabungBar .topcard-dl{padding:8px 12px!important;font-size:13px!important;border-radius:10px!important;box-shadow:0 3px 8px rgba(220,38,38,.3)!important}
+#gabungBar .pdf-note-btn{width:34px!important;border-radius:10px!important;font-size:14px!important}
+#gabungBar .pdf-note{margin-top:7px!important;padding:8px 10px!important;font-size:12px!important}
+#gabungBar .topcard-st{margin-top:4px!important;font-size:11px!important;min-height:0!important}
+#gabungBar .modern-toggle{font-size:12px!important}
+#gabungBar .modern-toggle .toggle-track{width:32px!important;height:19px!important}
+#gabungBar .modern-toggle .toggle-thumb{width:13px!important;height:13px!important;top:3px!important}
+#gabungBar .modern-toggle input:checked + .toggle-track .toggle-thumb{left:16px!important}
+@media(max-width:640px){ #gabungBar.topcard{margin:6px!important;padding:7px 10px!important} #gabungBar .topcard-3 button{padding:6px 6px!important;font-size:12px!important} }
+</style>
+
+<style>
+/* === Widget kalender pojok kanan: kotak kecil, bukan bar full === */
+#gabungBar.topcard{position:fixed!important;top:10px!important;right:10px!important;left:auto!important;width:232px!important;margin:0!important;padding:10px 12px!important;border-radius:16px!important;box-shadow:0 10px 28px rgba(0,0,0,.28)!important;z-index:300!important}
+#gabungBar .topcard-head{display:flex!important;align-items:center!important;gap:6px!important;margin-bottom:8px!important}
+#gabungBar .topcard-head b{font-size:14px!important}
+#gabungBar .topcard-head .topcard-active{margin-left:auto!important}
+#gabungBar #topcardCollapse{width:26px!important;height:26px!important;padding:0!important;background:rgba(255,255,255,.12)!important;color:#fff!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:8px!important;font-size:14px!important;line-height:1!important;cursor:pointer!important;flex-shrink:0!important}
+#gabungBar #topcardCollapse:hover{background:rgba(255,255,255,.22)!important}
+#gabungBar .topcard-3{grid-template-columns:1fr!important;gap:5px!important}
+#gabungBar .topcard-3 button{padding:6px 8px!important;font-size:12px!important;border-radius:9px!important}
+#gabungBar .topcard-row2{flex-direction:column!important;align-items:stretch!important;gap:6px!important}
+#gabungBar .topcard-row2 #jump{width:100%!important;min-width:0!important}
+#gabungBar .topcard-row2 #gabungStatus{margin-left:0!important;text-align:left!important}
+#gabungBar .topcard-dl{padding:8px 10px!important;font-size:12.5px!important}
+#gabungBar .pdf-note-btn{width:32px!important}
+#gabungBar.topcard.collapsed{width:auto!important;padding:8px 10px!important}
+#gabungBar.topcard.collapsed .topcard-body{display:none!important}
+#gabungBar.topcard.collapsed .topcard-head{margin-bottom:0!important}
+#gabungBar.topcard.collapsed .topcard-active{display:none!important}
+@media(max-width:640px){
+  #gabungBar.topcard{top:8px!important;right:8px!important;width:200px!important;padding:9px 10px!important}
+  #gabungBar .topcard-3 button{padding:6px!important;font-size:11.5px!important}
+}
+</style>
+
+<script>
+try{
+  var _tc=document.getElementById('topcardCollapse');
+  var _bar=document.getElementById('gabungBar');
+  if(_tc && _bar){ _tc.addEventListener('click', function(){ _bar.classList.toggle('collapsed'); _tc.textContent=_bar.classList.contains('collapsed')?'□':'_'; }); }
+}catch(e){}
+</script>
 <script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body></html>
