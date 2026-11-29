@@ -21,6 +21,27 @@
 :where(code, pre, kbd, samp) {
   font-family: "Optimistic Mono", ui-monospace, monospace;
 }
+</style><style>
+@font-face {
+  font-family: "Optimistic";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/OptimisticAI_VF_Optimized.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Optimistic Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/OptimisticMono_W_TextRegular.woff2") format("woff2");
+}
+:where(html) {
+  font-family: "Optimistic", system-ui, sans-serif;
+}
+:where(code, pre, kbd, samp) {
+  font-family: "Optimistic Mono", ui-monospace, monospace;
+}
 </style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1201,14 +1222,14 @@ function makeUnits(o4) {
     g.rows.forEach((r, i) => {
       // Baris 1: g/m.Sq (input user)
       x.push(row(n, [107,108,109,109,109,109,110,110,116,133], { A: r[0]||"g/m.Sq", D: r[1]||"", H: i ? "" : g.range, J: i ? "" : g.rating }));
-      m.push("A" + n + ":C" + n, "D" + n + ":G" + n, "H" + n + ":I" + n); n++;
+      m.push("A" + n + ":C" + n, "D" + n + ":G" + n); n++;   // FIX Excel rusak: H:I digabung vertikal di bawah (tidak per baris)
       // Baris 2: Oz/Sq.Yd (rumus = g/m.Sq / 33.906, persis Excel sampean)
       const prevRow = n - 1;
       const ozFormula = { f: "D" + prevRow + "/33.906", v: (parseFloat(r[1])||0)/33.906 };
       x.push(row(n, [107,108,109,109,109,109,110,110,116,133], { A: "Oz/Sq.Yd", D: ozFormula, H: "", J: "" }));
-      m.push("A" + n + ":C" + n, "D" + n + ":G" + n, "H" + n + ":I" + n); n++;
+      m.push("A" + n + ":C" + n, "D" + n + ":G" + n); n++;
     });
-    if (n - 1 > f) m.push("H" + f + ":H" + (n - 1), "J" + f + ":J" + (n - 1));
+    if (n - 1 > f) m.push("H" + f + ":I" + (n - 1), "J" + f + ":J" + (n - 1));
     return { xml: x.join(""), merges: m, h: n - n0 };
   }}));
   // --- Custom sections ---
@@ -1245,9 +1266,21 @@ function layoutPages(o4) {
   pg.xml += row(pg.cur, fill(147), { A: "End of Report" }); pg.merges.push("A" + pg.cur + ":J" + pg.cur);
   return pages;
 }
+// Pengaman: Excel minta "Repair" kalau ada dua merge yang saling tumpang tindih -> buang yang belakangan.
+function safeMerges(list) {
+  const col = s => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+  const box = r => { const m = r.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/); if (!m) return null; const c2 = m[3] || m[1], r2 = m[4] || m[2]; return [col(m[1]), +m[2], col(c2), +r2]; };
+  const kept = [], boxes = [];
+  list.forEach(r => {
+    const b = box(r); if (!b) return;
+    if (boxes.some(o => !(b[2] < o[0] || o[2] < b[0] || b[3] < o[1] || o[3] < b[1]))) return;
+    kept.push(r); boxes.push(b);
+  });
+  return kept;
+}
 function sheetXml(o4, pg, k, tot) {
   const hdr = (o4.match(/<row r="[1-7]"[\s\S]*?<\/row>/g) || []).join("");
-  const merges = ["F1:J1","F2:J3","A4:J4","A6:B6","C6:G6","H6:I6","A51:J51"].concat(pg.merges);
+  const merges = safeMerges(["F1:J1","F2:J3","A4:J4","A6:B6","C6:G6","H6:I6","A51:J51"].concat(pg.merges));
   let x = o4.replace(/<sheetData>[\s\S]*<\/sheetData>/, "<sheetData>" + hdr + pg.xml + row(51, fill(56), { A: "Page " + k + " of " + tot }) + "</sheetData>");
   x = x.replace(/<mergeCells[\s\S]*?<\/mergeCells>/, '<mergeCells count="' + merges.length + '">' + merges.map(r => '<mergeCell ref="' + r + '"/>').join("") + "</mergeCells>");
   x = x.replace(/<conditionalFormatting[\s\S]*?<\/conditionalFormatting>/g, "");
@@ -1504,21 +1537,39 @@ async function exportXlsx(mode) {
   zip.file(P + "2.xml", s2);
 
   // --- Halaman 3–5 ---
+  let sumDeltaGlobalForPrintArea = Math.max(0, SUMMARY.length - 5);
   for (const p of [3]) {
     let sx = shiftMargins(await zip.file(P + p + ".xml").async("string"));
     // --- Summary Of Test Result (dinamis, sampai 30 baris) ---
-    // FIX E14: Template asli LL Bean cuma muat 5 tes di Summary (baris 9-13). Baris 14 itu baris kosong pemisah (cuma ada A14,B14), bukan baris tes.
-    // Jadi kalau SUMMARY > 5, geser semua baris >=14 ke bawah, bukan >=20.
+    // FIX v2 Excel rusak pas Summary > 5:
+    // Kode asli kelewat geser <hyperlink> + <selection> + Print_Area -> Excel minta Repair.
+    // FIX v1 pakai DOMParser malah bikin rusak baru: <mergeCell> baru tanpa namespace -> jadi <mergeCell xmlns=""> -> Excel nolak.
+    // FIX v2: balik ke regex murni + lengkapi hyperlink + selection + Print_Area. PDF TIDAK disentuh.
     const sumDelta = Math.max(0, SUMMARY.length - 5);
     if(sumDelta > 0){
-      // 1) Geser <row r="N"> dan <c r="COL N"> untuk N >= 14
+      // FIX v2: JANGAN pakai DOMParser + XMLSerializer - itu yang bikin Excel Repair!
+      // DOMParser bikin <mergeCell> baru tanpa namespace -> ke-serialize jadi <mergeCell xmlns=""> -> Excel nolak.
+      // XMLSerializer juga ngilangin <?xml ...?> dan ngubah format tag, bikin setCell/setAuto gagal nemu sel.
+      // FIX v2: balik ke regex murni (kayak kode asli), TAPI lengkapi yang kelewat di kode asli:
+      //  1) <hyperlink ref="G20/G21"> WAJIB digeser - kalau nggak, hyperlink nempel di baris lama
+      //  2) <selection activeCell/sqref="F57"> WAJIB digeser
+      //  3) Print_Area di workbook.xml (di bawah, di luar blok ini)
+      //  4) <dimension> + <mergeCell> + <row> + <c> tetap digeser kayak kode asli
+      const _shiftRef = (ref)=> ref.replace(/([A-Z]+)(\d+)/g, (m, col, n)=>{ const v=+n; return v>=14 ? col+(v+sumDelta) : m; });
+      // 1) Geser <row r="N">
       sx = sx.replace(/<row r="(\d+)"/g, (m, n)=>{ const v=+n; return v>=14 ? '<row r="'+(v+sumDelta)+'"' : m; });
+      // 2) Geser <c r="COL N">
       sx = sx.replace(/<c r="([A-Z]+)(\d+)"/g, (m, col, n)=>{ const v=+n; return v>=14 ? '<c r="'+col+(v+sumDelta)+'"' : m; });
-      // 2) Geser merges: ref="A14:B14" -> geser kalau baris >=14
+      // 3) Geser merges: ref="A14:B14" -> geser kalau baris >=14
       sx = sx.replace(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g, (m, c1, r1, c2, r2)=>{ const a=+r1, b=+r2; const na = a>=14 ? a+sumDelta : a; const nb = b>=14 ? b+sumDelta : b; return '<mergeCell ref="'+c1+na+':'+c2+nb+'"'; });
-      // 3) Geser dimension
+      // 4) Geser dimension: A1:U98 -> A1:U(98+delta)
       sx = sx.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+)(\d+)"/, (m, a, c, r)=> '<dimension ref="'+a+':'+c+(+r+sumDelta)+'"');
-      // 4) Bikin baris baru untuk Summary ekstra (baris 14 .. 13+delta) dengan nyontek struktur baris 13
+      // 5) Geser hyperlink - INI YANG BIKIN RUSAK DI KODE ASLI
+      sx = sx.replace(/<hyperlink ref="([A-Z]+)(\d+)"/g, (m, col, n)=>{ const v=+n; return v>=14 ? '<hyperlink ref="'+col+(v+sumDelta)+'"' : m; });
+      // 6) Geser selection - INI JUGA KELEWAT DI KODE ASLI
+      sx = sx.replace(/activeCell="([A-Z]+)(\d+)"/g, (m, col, n)=>{ const v=+n; return v>=14 ? 'activeCell="'+col+(v+sumDelta)+'"' : m; });
+      sx = sx.replace(/sqref="([A-Z]+)(\d+)"/g, (m, col, n)=>{ const v=+n; return v>=14 ? 'sqref="'+col+(v+sumDelta)+'"' : m; });
+      // 7) Bikin baris baru untuk Summary ekstra (baris 14 .. 13+delta) dengan nyontek struktur baris 13 - pakai string, bukan DOM
       const row13 = (sx.match(/<row r="13"[^>]*>[\s\S]*?<\/row>/)||[""])[0];
       if(row13){
         let extra = "";
@@ -1528,7 +1579,10 @@ async function exportXlsx(mode) {
           let nr = row13.replace('<row r="13"', '<row r="'+rNo+'"');
           nr = nr.replace(/<c r="([A-Z]+)13"/g, '<c r="$1'+rNo+'"');
           // Kosongkan isi sel-nya, nanti diisi di bawah via setAuto/setCell. Hapus shared-string biar nggak nyangkut teks lama.
+          // PENTING: jangan sisain <c ...></c> kosong dengan t="s" - ubah jadi self-closing <c .../> biar Excel nggak bingung
           nr = nr.replace(/ t="s"/g, "").replace(/<v>[^<]*<\/v>/g, "").replace(/<is>[\s\S]*?<\/is>/g, "");
+          // Ubah <c ...></c> yang udah kosong jadi <c .../> (self-closing) - lebih aman buat Excel
+          nr = nr.replace(/<c r="([A-Z]+\d+)"([^>]*?)><\/c>/g, '<c r="$1"$2/>');
           extra += nr;
           extraMerges += '<mergeCell ref="A'+rNo+':D'+rNo+'"/><mergeCell ref="H'+rNo+':J'+rNo+'"/>';
         }
@@ -1586,7 +1640,15 @@ async function exportXlsx(mode) {
 
   // A6 bukan rumus lagi -> hapus dari calcChain; hitung ulang saat dibuka
   let wbx = await zip.file("xl/workbook.xml").async("string");
-  zip.file("xl/workbook.xml", wbx.replace('<calcPr calcId="191028"/>', '<calcPr calcId="191028" fullCalcOnLoad="1"/>'));
+  wbx = wbx.replace('<calcPr calcId="191028"/>', '<calcPr calcId="191028" fullCalcOnLoad="1"/>');
+  // FIX Print_Area Page 3: kalau Summary >5, footer pindah ke 51+delta, Print_Area harus ikut.
+  if(sumDeltaGlobalForPrintArea > 0){
+    wbx = wbx.replace(
+      /(<definedName name="_xlnm\.Print_Area" localSheetId="2">[^<]*\$A\$1:\$J\$)\d+(<\/definedName>)/,
+      "$1"+(51+sumDeltaGlobalForPrintArea)+"$2"
+    );
+  }
+  zip.file("xl/workbook.xml", wbx);
 
   // --- Foto ---
   if (photo) {
@@ -1843,5 +1905,5 @@ $("go").addEventListener("click", async () => {
 })();
 </script>
 
-<script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body>
+<script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script><script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body>
 </html>
