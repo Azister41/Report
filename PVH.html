@@ -659,16 +659,27 @@ function applyDeleteSheets(wbStr, relsStr, ctStr, sheetNumsToDelete){
   // --- 1. workbook.xml: REBUILD <sheets> dari 0 ---
   // Ambil semua <sheet .../> asli, filter yang nggak dihapus
   const allSheets = wbStr.match(/<sheet [^>]*\/>/g) || [];
-  const keptSheets = [];
-  const keptNames = [];
+  const keptSheetsRaw = [];
+  const keptNamesOld = [];
   allSheets.forEach(s=>{
     const m = s.match(/name="([^"]+)"/);
     const nm = m ? m[1] : "";
     if(!namesToDelete.includes(nm)){
-      keptSheets.push(s);
-      keptNames.push(nm);
+      keptSheetsRaw.push(s);
+      keptNamesOld.push(nm);
     }
   });
+  // FIX BUG: habis hapus, rename ulang urut Page 1..N biar tab ga lompat
+  const pageMap = {};
+  const keptNames = keptNamesOld.map((oldNm, i)=>{
+    const mm = oldNm.match(/Page\s*(\d+)/);
+    const oldNum = mm ? parseInt(mm[1],10) : (i+1);
+    const newNum = i+1;
+    pageMap[oldNum] = newNum;
+    return "Page " + newNum;
+  });
+  const keptSheets = keptSheetsRaw.map((s, i)=> s.replace(/name="[^"]+"/, 'name="Page '+(i+1)+'"'));
+  const newTotal = keptSheets.length;
   let wb = wbStr;
   // Ganti blok <sheets>...</sheets> dengan yang baru
   wb = wb.replace(/<sheets>[\s\S]*?<\/sheets>/, "<sheets>" + keptSheets.join("") + "</sheets>");
@@ -679,7 +690,7 @@ function applyDeleteSheets(wbStr, relsStr, ctStr, sheetNumsToDelete){
   const noPrintArea = ["Page 8 (2)"];
   let names = "";
   keptNames.forEach((nm, newIdx)=>{
-    if(noPrintArea.includes(nm)) return;
+    if(noPrintArea.includes(keptNamesOld[newIdx])) return;
     // Escape single quote di nama sheet (Page 6 ada spasi, aman; tapi tetap escape)
     const escNm = nm.replace(/'/g, "''");
     names += '<definedName name="_xlnm.Print_Area" localSheetId="' + newIdx + '">' + "'" + escNm + "'!$A$1:$J$51</definedName>";
@@ -707,7 +718,7 @@ function applyDeleteSheets(wbStr, relsStr, ctStr, sheetNumsToDelete){
     const escPn = pn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     ct = ct.replace(new RegExp('<Override PartName="' + escPn + '"[^>]*\\/>', 'g'), "");
   });
-  return {wb:wb, rels:rels, ct:ct, rIdsToDelete: sheetNumsToDelete.map(n=>rIdByNum[n])};
+  return {wb:wb, rels:rels, ct:ct, rIdsToDelete: sheetNumsToDelete.map(n=>rIdByNum[n]), pageMap:pageMap, newTotal:newTotal, oldNames:keptNamesOld, newNames:keptNames};
 }
 
 // === FIX 1x upload: foto dari kertas / form disimpan di localStorage, dipake buat Excel + PDF ===
@@ -881,6 +892,21 @@ async function buildXlsx(){   // Restore foto dari localStorage dulu (biar uploa
         zip.file("xl/workbook.xml", _res.wb);
         zip.file("xl/_rels/workbook.xml.rels", _res.rels);
         zip.file("[Content_Types].xml", _res.ct);
+         // FIX BUG footer: Page X of 11 -> Page Y of N
+         try{
+           if(_res.pageMap && _res.newTotal){
+             let _ss = await zip.file("xl/sharedStrings.xml").async("string");
+             Object.keys(_res.pageMap).forEach(_old=>{
+               const _re = new RegExp("Page " + _old + " of 11", "g");
+               _ss = _ss.replace(_re, "@@PAGE_" + _old + "@@");
+             });
+             Object.keys(_res.pageMap).forEach(_old=>{
+               const _new = _res.pageMap[_old];
+               _ss = _ss.split("@@PAGE_" + _old + "@@").join("Page " + _new + " of " + _res.newTotal);
+             });
+             zip.file("xl/sharedStrings.xml", _ss);
+           }
+         }catch(_e){ console.warn("fix footer Page X of Y gagal", _e); }
         _toDelete.forEach(_n=>{
           zip.remove("xl/worksheets/sheet"+_n+".xml");
           try{ zip.remove("xl/worksheets/_rels/sheet"+_n+".xml.rels"); }catch(e){}
